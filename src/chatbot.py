@@ -1,7 +1,7 @@
-"""STUB AWAL (Fase 0) - Kerangka fungsional minimal chatbot L1.
+"""Chatbot L1 Support final — Muhammad Rhafa Juliandra (2456301039).
 
-Modul ini akan disempurnakan oleh Muhammad Rhafa Juliandra (2456301039)
-di branch feat/rhafa-l1-chatbot.
+Allowlist perintah, pratinjau target sebelum konfirmasi YA/TIDAK untuk
+terapkan-perubahan dan rollback, serta status error bila rollback gagal.
 """
 
 from __future__ import annotations
@@ -25,6 +25,20 @@ def _print_help(output_fn) -> None:
     output_fn("  rollback            - Hapus interface Loopback uji coba")
     output_fn("  bantuan             - Tampilkan daftar perintah")
     output_fn("  keluar              - Akhiri sesi chatbot")
+
+
+def _print_target_summary(config: dict, output_fn, heading: str) -> None:
+    """Tampilkan ringkasan target interface sebelum meminta konfirmasi."""
+    output_fn(heading)
+    output_fn(
+        f"  1. Loopback{config['primary_id']} -> "
+        f"{config['primary_ip']}/{config['netmask']} ({config['primary_desc']})"
+    )
+    output_fn(
+        f"  2. Loopback{config['secondary_id']} -> "
+        f"{config['secondary_ip']}/{config['netmask']} ({config['secondary_desc']})"
+    )
+    output_fn("  3. Penetapan deskripsi audit pada kedua interface")
 
 
 def _build_webex_summary(config: dict, netconf_result: dict) -> dict:
@@ -102,16 +116,7 @@ def run_chatbot_session(
             continue
 
         if cmd == "terapkan-perubahan":
-            output_fn("Pratinjau 3 perubahan aman:")
-            output_fn(
-                f"  1. Loopback{config['primary_id']} -> "
-                f"{config['primary_ip']}/{config['netmask']} ({config['primary_desc']})"
-            )
-            output_fn(
-                f"  2. Loopback{config['secondary_id']} -> "
-                f"{config['secondary_ip']}/{config['netmask']} ({config['secondary_desc']})"
-            )
-            output_fn("  3. Penetapan deskripsi audit pada kedua interface")
+            _print_target_summary(config, output_fn, "Pratinjau 3 perubahan aman:")
 
             try:
                 confirm = input_fn("Konfirmasi terapkan perubahan? (YA/TIDAK): ")
@@ -148,6 +153,9 @@ def run_chatbot_session(
             continue
 
         if cmd == "rollback":
+            _print_target_summary(
+                config, output_fn, "Ringkasan target interface yang akan di-rollback:"
+            )
             try:
                 confirm = input_fn("Konfirmasi rollback Loopback? (YA/TIDAK): ")
             except EOFError:
@@ -164,6 +172,17 @@ def run_chatbot_session(
             loopback_ids = [int(config["primary_id"]), int(config["secondary_id"])]
             rolled_back = bool(netconf_client.rollback_interfaces(loopback_ids))
             output_fn(f"Status rollback: {rolled_back}")
+            if rolled_back:
+                session_status = "ok"
+                error = ""
+            else:
+                session_status = "error"
+                error = (
+                    "Rollback gagal: interface Loopback"
+                    f"{loopback_ids[0]} dan Loopback{loopback_ids[1]} "
+                    "tidak berhasil dihapus."
+                )
+                output_fn(f"Error rollback: {error}")
 
     return {
         "status": session_status,
