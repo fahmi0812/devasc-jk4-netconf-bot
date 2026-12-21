@@ -1,7 +1,8 @@
-"""STUB AWAL (Fase 0) - Kerangka fungsional minimal Webex Notifier.
+"""Modul notifikasi Cisco Webex Teams untuk laporan perubahan NETCONF.
 
-Modul ini akan disempurnakan oleh Rizki Azura (2456301053)
-di branch feat/zura-webex-notifier.
+Mengubah ringkasan hasil perubahan YANG menjadi pesan Markdown terstruktur
+dan mengirimkannya ke Webex Room (atau mengembalikan respons simulasi pada
+mode mock) tanpa membocorkan token maupun rahasia lain.
 """
 
 from __future__ import annotations
@@ -14,10 +15,16 @@ from src.yang_payloads import redact_secrets
 WEBEX_MESSAGES_URL = "https://webexapis.com/v1/messages"
 
 
+def _is_missing_or_placeholder(value: str) -> bool:
+    """Periksa apakah nilai konfigurasi kosong atau masih berupa placeholder."""
+    stripped = (value or "").strip()
+    return not stripped or stripped.lower().startswith("isi_")
+
+
 def format_change_message(summary: dict) -> str:
     """Format pesan Markdown ringkas untuk laporan perubahan ke Webex Teams."""
     host = summary.get("host", "-")
-    mode = summary.get("mode", "mock")
+    mode = str(summary.get("mode", "mock"))
     status = summary.get("status", "unknown")
     timestamp_utc = summary.get("timestamp_utc", "-")
     yang_models = ", ".join(summary.get("yang_models", []))
@@ -59,7 +66,12 @@ def format_change_message(summary: dict) -> str:
     if error:
         lines.append(f"- **Error:** `{error}`")
 
-    return "\n".join(lines)
+    known_secrets = [
+        os.getenv("WEBEX_TOKEN", ""),
+        os.getenv("WEBEX_BOT_TOKEN", ""),
+        str(summary.get("token", "")),
+    ]
+    return redact_secrets("\n".join(lines), known_secrets)
 
 
 class WebexNotifier:
@@ -73,13 +85,13 @@ class WebexNotifier:
             or os.getenv("WEBEX_TOKEN")
             or os.getenv("WEBEX_BOT_TOKEN")
             or ""
-        )
-        self.room_id = room_id or os.getenv("WEBEX_ROOM_ID") or ""
+        ).strip()
+        self.room_id = (room_id or os.getenv("WEBEX_ROOM_ID") or "").strip()
         self.mock = bool(mock)
 
     def send_change_report(self, summary: dict) -> dict:
         """Kirim laporan Markdown ke Webex Room atau kembalikan respons mock."""
-        preview = format_change_message(summary)
+        preview = redact_secrets(format_change_message(summary), [self.token])
 
         if self.mock:
             return {
@@ -90,13 +102,15 @@ class WebexNotifier:
                 "error": "",
             }
 
-        if not self.token or not self.room_id:
+        if _is_missing_or_placeholder(self.token) or _is_missing_or_placeholder(
+            self.room_id
+        ):
             return {
                 "ok": False,
                 "status_code": 0,
                 "message_id": "",
                 "preview": preview,
-                "error": "WEBEX_TOKEN atau WEBEX_ROOM_ID tidak boleh kosong pada mode live.",
+                "error": "WEBEX_TOKEN atau WEBEX_ROOM_ID kosong atau masih placeholder pada mode live.",
             }
 
         headers = {
